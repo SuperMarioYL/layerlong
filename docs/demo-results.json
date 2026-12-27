@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source_revision": "e8aa6ee2ae6ec7077ced5f9446a9abbce5c4ffb1",
+  "source_revision": "5f88d25dcefb99b8f03da311cd71d8ee3719f53e",
   "scope": "Parse the bundled synthetic infographic, change growth 23.5 to 31.2, compute semantic layer changes and produce SVG; no model extraction or incremental rendering benchmark.",
   "steps": [
     {
