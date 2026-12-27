@@ -41,7 +41,3 @@ Homepage = "https://github.com/SuperMarioYL/layerlong"
 
 [tool.hatch.build.targets.wheel]
 packages = ["layerlong"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"layerlong/templates" = "layerlong/templates"
-"layerlong/static" = "layerlong/static"

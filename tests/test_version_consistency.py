@@ -14,7 +14,7 @@ from pathlib import Path
 import layerlong
 
 REPO = Path(__file__).resolve().parent.parent
-EXPECTED = "0.4.0"
+EXPECTED = "0.5.0"
 
 
 class TestVersionLockstep(unittest.TestCase):

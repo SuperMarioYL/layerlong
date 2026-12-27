@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+### Fixed
+
+- **wheel 打包配置**：移除 `[tool.hatch.build.targets.wheel.force-include]` 与 `packages = ["layerlong"]` 重复收录 `templates/`、`static/` 导致的 hatchling 构建失败；`layerlong/templates` 与 `layerlong/static` 现在随包内文件正常进入 wheel。
+
+### Added
+
+- `.github/workflows/release.yml`：打 `v*.*.*` 标签时构建 wheel 与 sdist、生成 sha256 校验和并上传为工作流产物；可选的 PyPI 发布任务默认跳过，仅在仓库变量 `PYPI_PUBLISH=true` 时启用。
+- 版本面 lockstep 升到 0.5.0（`VERSION`、`pyproject.toml`、`__version__`、`web/site.json`、版本一致性测试与 FastAPI app 版本）。
+
 ## [0.4.0] - 2026-11-23
 
 ### Fixed
@@ -50,8 +61,9 @@
 
 首个发布：LayerDoc 数据模型、markdown/CSV 解析、分层 SVG/HTML 渲染、per-layer diff（只重渲变化图层）、mock 抽取与可选国产模型（DeepSeek/Qwen/GLM）抽取、FastAPI 预览页与浏览器侧 PNG 导出。
 
-[Unreleased]: https://github.com/SuperMarioYL/layerlong/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/SuperMarioYL/layerlong/compare/v0.5.0...HEAD
 [0.1.0]: https://github.com/SuperMarioYL/layerlong/releases/tag/v0.1.0
 [0.2.0]: https://github.com/SuperMarioYL/layerlong/releases/tag/v0.2.0
 [0.3.0]: https://github.com/SuperMarioYL/layerlong/releases/tag/v0.3.0
 [0.4.0]: https://github.com/SuperMarioYL/layerlong/releases/tag/v0.4.0
+[0.5.0]: https://github.com/SuperMarioYL/layerlong/releases/tag/v0.5.0
