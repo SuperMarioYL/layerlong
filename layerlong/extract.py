@@ -62,17 +62,42 @@ def extract_mock(text: str, platform: Platform = "gzh") -> LayerDoc:
     return parse_markdown("\n".join(md_lines), platform=platform)
 
 
+_FULLWIDTH_TRANS = str.maketrans(
+    {
+        **{chr(0xFF10 + i): str(i) for i in range(10)},
+        "．": ".",
+        "，": ",",
+        "－": "-",
+        "−": "-",
+        "＋": "+",
+    }
+)
+
+# 一个完整数值 token：可选正负号、可选千分位逗号、可选小数部分。
+# 前置边界禁止把 token 从另一个数值/符号/逗号/小数点中间截断。
+_NUMBER_TOKEN = r"(?<![\d.,+\-])[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+_STAT_RE = re.compile(
+    rf"^(?P<label>.*?)(?P<value>{_NUMBER_TOKEN})"
+    r"\s*(?P<unit>[%％万千亿倍元]?)\s*$"
+)
+
+
 def _heuristic_stat(s: str) -> str | None:
     """尽力把含数字的行拆成 ``label | value | unit``；析不出数值时返回 None。
 
     返回 None 而不是 "{s} |  | " 占位：调用方据此把该行留在正文，
     否则一句普通叙述会渲成标签是整句、值为空的 stat 行。
     """
-    m = re.search(r"^(?P<label>.*?)(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>[%％万千亿倍元]?)\s*$", s)
-    if m:
-        label = m.group("label").strip().rstrip("：:，, ")
-        return f"{label} | {m.group('value')} | {m.group('unit')}"
-    return None
+    normalized = s.translate(_FULLWIDTH_TRANS)
+    m = _STAT_RE.match(normalized)
+    if not m:
+        return None
+    label = m.group("label").strip().rstrip("：:，, ")
+    # 拒绝部分匹配：标签不能以数字、符号、逗号或小数点结尾。
+    if label and label[-1] in "0123456789+-.,":
+        return None
+    value = m.group("value").replace(",", "")
+    return f"{label} | {value} | {m.group('unit')}"
 
 
 def extract_model(
@@ -83,7 +108,7 @@ def extract_model(
 ) -> LayerDoc:
     """用国产模型（OpenAI 兼容）一次性抽取结构化草稿。需要作者自带 key。"""
     try:
-        from openai import OpenAI
+        from openai import OpenAI, OpenAIError
     except ImportError as exc:  # pragma: no cover - 开发依赖未装时的清晰报错
         raise RuntimeError(
             "模型抽取需要 openai 包；mock 抽取无需依赖。"
@@ -96,17 +121,25 @@ def extract_model(
             f"模型抽取需要 API key：设置环境变量 LAYERLONG_API_KEY。"
             f"（model={model}）"
         )
-    client = OpenAI(api_key=key, base_url=base_url)
-    resp = client.chat.completions.create(
-        model=model_name,
-        messages=[
-            {"role": "system", "content": "你把自由文本整理为信息长图 markdown。"},
-            {"role": "user", "content": _EXTRACT_PROMPT + text},
-        ],
-        temperature=0.2,
-    )
-    md = resp.choices[0].message.content or ""
-    return parse_markdown(md, platform=platform)
+    try:
+        client = OpenAI(api_key=key, base_url=base_url, timeout=60.0, max_retries=1)
+        resp = client.chat.completions.create(
+            model=model_name,
+            messages=[
+                {"role": "system", "content": "你把自由文本整理为信息长图 markdown。"},
+                {"role": "user", "content": _EXTRACT_PROMPT + text},
+            ],
+            temperature=0.2,
+        )
+    except OpenAIError as exc:
+        detail = " ".join(str(exc).split())[:200] or exc.__class__.__name__
+        raise RuntimeError(f"模型调用失败：{detail}") from exc
+
+    choices = getattr(resp, "choices", None) or []
+    content = choices[0].message.content if choices else None
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("模型返回空内容，抽取失败")
+    return parse_markdown(content, platform=platform)
 
 
 def extract(text: str, platform: Platform = "gzh", model: str = "mock", api_key: str | None = None) -> LayerDoc:
