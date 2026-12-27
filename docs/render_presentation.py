@@ -253,7 +253,7 @@ def render(repo):
                     if i < len(steps) - 1:
                         b += line(f"M200 {y + 122}V{y + 155}")
                     b += card(28, y, 344, f"{i + 1:02}  " + s["title"], s["detail"])
-                b += para(28, h - 65, facts["process"]["result"], 344, 18, "highlight", 2)
+                b += para(28, h - 65, facts["process"]["result"], 344, 16, "highlight", 3)
             else:
                 cw = (912 - (len(steps) - 1) * 24) / len(steps)
                 for i, s in enumerate(steps):

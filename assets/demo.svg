@@ -7,6 +7,28 @@
       <stop offset="100%" stop-color="#F0F0F2"/>
     </linearGradient>
   </defs>
+  <style>
+    .demo-dim, .demo-flash, .demo-badge, .demo-fill, .demo-highlight {
+      animation-duration: 3.6s;
+      animation-timing-function: ease-in-out;
+      animation-iteration-count: 3;
+    }
+    .demo-dim { animation-name: demo-dim; }
+    .demo-flash { animation-name: demo-flash; }
+    .demo-badge { animation-name: demo-badge; }
+    .demo-fill { animation-name: demo-fill; }
+    .demo-highlight { animation-name: demo-highlight; }
+    @keyframes demo-dim { 0%, 35%, 65%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    @keyframes demo-flash { 0%, 35%, 65%, 100% { opacity: 0; } 50% { opacity: 0.22; } }
+    @keyframes demo-badge { 0%, 35%, 50%, 100% { opacity: 1; } 65% { opacity: 0.2; } }
+    @keyframes demo-fill { 0%, 100% { fill: #0071E3; } 50% { fill: #5E5CE6; } }
+    @keyframes demo-highlight { 0%, 35%, 50%, 100% { opacity: 1; } 65% { opacity: 0.2; } }
+    @media (prefers-reduced-motion: reduce) {
+      .demo-dim, .demo-flash, .demo-badge, .demo-fill, .demo-highlight {
+        animation: none !important;
+      }
+    }
+  </style>
   <rect x="0" y="0" width="880" height="470" fill="url(#bg)"/>
   <text x="440" y="34" text-anchor="middle" font-size="16" font-weight="700" fill="#1D1D1F">改一个数据 · before / after</text>
 
@@ -17,7 +39,7 @@
     <text x="42" y="110" font-size="11" fill="#6E6E73">改一个数据 → 整张重画</text>
 
     <!-- 三行内容（整张图被压平，改一处全闪） -->
-    <g id="left-content">
+    <g id="left-content" class="demo-dim">
       <g transform="translate(42,140)">
         <text x="0" y="20" font-size="12" fill="#6E6E73">月活用户</text>
         <rect x="0" y="30" width="300" height="14" rx="7" fill="#D1D1D6"/>
@@ -34,16 +56,12 @@
         <text x="300" y="20" text-anchor="end" font-size="13" font-weight="600" fill="#1D1D1F">68 %</text>
       </g>
       <!-- 整张内容随 redraw 一起变暗再恢复 -->
-      <animate attributeName="opacity" values="1;1;0.45;1;1" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
     </g>
 
     <!-- 整张闪烁覆盖层（红橙）= 整张重画 -->
-    <rect x="24" y="60" width="396" height="390" rx="14" fill="#FF3B30" opacity="0">
-      <animate attributeName="opacity" values="0;0;0.22;0;0" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
-    </rect>
+    <rect class="demo-flash" x="24" y="60" width="396" height="390" rx="14" fill="#FF3B30" opacity="0"/>
     <!-- "redraw 整张" 徽标 -->
-    <g opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0.2;1" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
+    <g class="demo-badge" opacity="1">
       <rect x="286" y="70" width="120" height="26" rx="13" fill="#FF3B30"/>
       <text x="346" y="87" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">redraw 整张</text>
     </g>
@@ -65,15 +83,11 @@
     <!-- layer-b（变化 → 只这一层高亮 + 重渲） -->
     <g id="layer-b" transform="translate(478,220)">
       <text x="0" y="20" font-size="12" fill="#6E6E73">增长率</text>
-      <rect x="0" y="30" width="170" height="14" rx="7" fill="#0071E3">
-        <animate attributeName="fill" values="#0071E3;#5E5CE6;#0071E3" keyTimes="0;0.5;1" dur="3.6s" repeatCount="3" fill="freeze"/>
-      </rect>
+      <rect class="demo-fill" x="0" y="30" width="170" height="14" rx="7" fill="#0071E3"/>
       <text x="300" y="20" text-anchor="end" font-size="13" font-weight="600" fill="#0071E3">23.5 %</text>
     </g>
     <!-- layer-b 高亮框（只有它变） -->
-    <rect x="470" y="212" width="376" height="62" rx="8" fill="none" stroke="#FF9500" stroke-width="2.5" stroke-dasharray="6 4" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0.2;1" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
-    </rect>
+    <rect class="demo-highlight" x="470" y="212" width="376" height="62" rx="8" fill="none" stroke="#FF9500" stroke-width="2.5" stroke-dasharray="6 4" opacity="1"/>
 
     <!-- layer-c（不变） -->
     <g id="layer-c" transform="translate(478,300)">
@@ -83,8 +97,7 @@
     </g>
 
     <!-- "1 layer changed" 徽标 -->
-    <g opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0.2;1" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
+    <g class="demo-badge" opacity="1">
       <rect x="706" y="70" width="138" height="26" rx="13" fill="#0071E3"/>
       <text x="775" y="87" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">1 layer changed ✓</text>
     </g>

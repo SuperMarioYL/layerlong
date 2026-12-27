@@ -402,12 +402,20 @@ class _FakeClientFactory:
         return _Client()
 
 
+def _http_request():
+    try:
+        import httpx as hx
+    except ImportError:
+        import httpx2 as hx
+    return hx.Request("POST", "http://127.0.0.1")
+
+
 def _http_error(cls, status, message):
     try:
         import httpx as hx
     except ImportError:
         import httpx2 as hx
-    req = hx.Request("POST", "http://127.0.0.1")
+    req = _http_request()
     return cls(message, response=hx.Response(status, request=req), body=None)
 
 
@@ -514,8 +522,8 @@ class TestExtractUpstreamErrors(unittest.TestCase):
         import openai
 
         for name, err in [
-            ("conn", openai.APIConnectionError(request=object())),
-            ("timeout", openai.APITimeoutError(request=object())),
+            ("conn", openai.APIConnectionError(request=_http_request())),
+            ("timeout", openai.APITimeoutError(request=_http_request())),
         ]:
             with self.subTest(name=name):
                 r = self._invoke(self.tmpdir / name, _FakeClientFactory(error=err))
