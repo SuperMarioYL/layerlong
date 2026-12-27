@@ -5,11 +5,13 @@
 本图最大值成比例，层高随条目数增长。
 """
 
+import json
 import re
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from layerlong.models import LayerDoc
 from layerlong.parser import parse_markdown
 from layerlong.renderer import chart_bar_pcts, render_html, render_svg
 
@@ -119,6 +121,30 @@ class TestChartLayerHeight(unittest.TestCase):
         doc = parse_markdown("# t\nchart: \n正文")
         chart = doc.layers[1]
         self.assertEqual(chart.bbox.h, 26.0)
+
+
+class TestSavedChartRelayout(unittest.TestCase):
+    """v0.5.0 m2 回归：saved LayerDoc 的图表加条后须按条数重算高度并顺延下一层。"""
+
+    def test_adding_bars_reflows_chart_height_and_next_layer(self):
+        doc = parse_markdown("# t\nchart: a,1; b,2\n正文\n")
+        old_chart, old_body = doc.layers[1], doc.layers[2]
+        payload = json.loads(doc.model_dump_json())
+        chart = next(layer for layer in payload["layers"] if layer["id"] == "chart-0")
+        chart["data"]["values"] = [
+            {"label": f"b{i}", "value": str(i + 1)} for i in range(7)
+        ]
+        edited = LayerDoc.model_validate_json(json.dumps(payload))
+        chart_layer, body = edited.layers[1], edited.layers[2]
+
+        self.assertEqual(chart_layer.bbox.h, 20.0 + 30.0 * 7)
+        last_bar_bottom = chart_layer.bbox.y + 10 + 6 * 30 + 16
+        self.assertLessEqual(last_bar_bottom, chart_layer.bbox.y + chart_layer.bbox.h)
+        self.assertGreaterEqual(body.bbox.y, chart_layer.bbox.y + chart_layer.bbox.h)
+        # 后续图层按高度差整体顺延，原有间距不变。
+        delta = chart_layer.bbox.h - old_chart.bbox.h
+        self.assertEqual(body.bbox.y, old_body.bbox.y + delta)
+        ET.fromstring(render_svg(edited))
 
 
 if __name__ == "__main__":

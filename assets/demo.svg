@@ -34,16 +34,16 @@
         <text x="300" y="20" text-anchor="end" font-size="13" font-weight="600" fill="#1D1D1F">68 %</text>
       </g>
       <!-- 整张内容随 redraw 一起变暗再恢复 -->
-      <animate attributeName="opacity" values="1;1;0.45;1;1" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="1;1;0.45;1;1" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
     </g>
 
     <!-- 整张闪烁覆盖层（红橙）= 整张重画 -->
     <rect x="24" y="60" width="396" height="390" rx="14" fill="#FF3B30" opacity="0">
-      <animate attributeName="opacity" values="0;0;0.22;0;0" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0;0.22;0;0" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
     </rect>
     <!-- "redraw 整张" 徽标 -->
     <g opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0;1;0.2;1" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
       <rect x="286" y="70" width="120" height="26" rx="13" fill="#FF3B30"/>
       <text x="346" y="87" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">redraw 整张</text>
     </g>
@@ -66,13 +66,13 @@
     <g id="layer-b" transform="translate(478,220)">
       <text x="0" y="20" font-size="12" fill="#6E6E73">增长率</text>
       <rect x="0" y="30" width="170" height="14" rx="7" fill="#0071E3">
-        <animate attributeName="fill" values="#0071E3;#5E5CE6;#0071E3" keyTimes="0;0.5;1" dur="3.6s" repeatCount="indefinite"/>
+        <animate attributeName="fill" values="#0071E3;#5E5CE6;#0071E3" keyTimes="0;0.5;1" dur="3.6s" repeatCount="3" fill="freeze"/>
       </rect>
       <text x="300" y="20" text-anchor="end" font-size="13" font-weight="600" fill="#0071E3">23.5 %</text>
     </g>
     <!-- layer-b 高亮框（只有它变） -->
     <rect x="470" y="212" width="376" height="62" rx="8" fill="none" stroke="#FF9500" stroke-width="2.5" stroke-dasharray="6 4" opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0;1;0.2;1" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
     </rect>
 
     <!-- layer-c（不变） -->
@@ -84,7 +84,7 @@
 
     <!-- "1 layer changed" 徽标 -->
     <g opacity="0">
-      <animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0;1;0.2;1" keyTimes="0;0.35;0.5;0.65;1" dur="3.6s" repeatCount="3" fill="freeze"/>
       <rect x="706" y="70" width="138" height="26" rx="13" fill="#0071E3"/>
       <text x="775" y="87" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">1 layer changed ✓</text>
     </g>

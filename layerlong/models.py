@@ -87,6 +87,9 @@ class LayerDoc(BaseModel):
             seen.add(layer.id)
         if duplicates:
             raise ValueError(f"图层 id 必须唯一，重复：{', '.join(duplicates)}")
+        # 加载的 saved LayerDoc 可能被手改过 text/chart 数据；按语义内容重排
+        # 垂直布局，避免旧的 bbox/canvas 让 SVG 裁剪或重叠（HTML 早已重排）。
+        relayout_layers(self.layers, self.meta.canvas)
         return self
 
 
@@ -147,3 +150,67 @@ def wrap_for_width(text: str, content_w: float) -> list[str]:
     画 tspan——同一个规则只在这里定义一次，不写进 Layer.data。
     """
     return wrap_text(text, chars_per_line(content_w))
+
+
+# 垂直排版规则：parser（新解析）与 relayout_layers（加载 saved JSON）共用，
+# 避免两处各写一份高度/间距规则而分叉。
+BODY_LINE_H = 26.0
+BODY_H_PAD = 8.0
+CHART_H_PAD = 20.0
+CHART_ROW_H = 30.0
+CANVAS_FOOTER_PAD = 40.0
+MIN_CANVAS_H = 800.0
+
+LAYER_GAPS: dict[str, float] = {
+    "title": 18.0,
+    "section": 16.0,
+    "body": 14.0,
+    "stat": 10.0,
+    "divider": 14.0,
+    "annotation": 14.0,
+    "chart": 16.0,
+}
+
+
+def layer_gap(kind: str, data: dict | None = None) -> float:
+    """某类图层之后到下一图层起点的间距。"""
+    if kind == "text":
+        role = (data or {}).get("role")
+        return LAYER_GAPS["section"] if role == "section" else LAYER_GAPS["body"]
+    return LAYER_GAPS.get(kind, LAYER_GAPS["body"])
+
+
+def derived_layer_height(layer: Layer) -> float | None:
+    """从语义内容推导图层高度；无推导规则的种类返回 None（保留存储高度）。"""
+    if layer.kind == "text" and layer.data.get("role") != "section":
+        lines = wrap_for_width(str(layer.data.get("text", "")), layer.bbox.w)
+        return BODY_LINE_H * len(lines) + BODY_H_PAD
+    if layer.kind == "chart":
+        bars = layer.data.get("values") or []
+        if bars:
+            return CHART_H_PAD + CHART_ROW_H * len(bars)
+    return None
+
+
+def relayout_layers(layers: list[Layer], canvas: Canvas) -> None:
+    """按语义内容重排垂直布局：当前层改高，后续图层与画布顺延。
+
+    saved LayerDoc 被手改 text/chart 数据后，存储的 bbox.h 与后续 y 已过期；
+    这里用与 parse_markdown 相同的规则重算一份，使 SVG 与 HTML 一致。
+    """
+    shift = 0.0
+    for layer in layers:
+        layer.bbox.y += shift
+        new_h = derived_layer_height(layer)
+        if new_h is not None:
+            shift += new_h - layer.bbox.h
+            layer.bbox.h = new_h
+    if layers:
+        last = layers[-1]
+        canvas.h = max(
+            last.bbox.y
+            + last.bbox.h
+            + layer_gap(last.kind, last.data)
+            + CANVAS_FOOTER_PAD,
+            MIN_CANVAS_H,
+        )

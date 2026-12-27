@@ -42,5 +42,29 @@ class TestMockExtraction(unittest.TestCase):
         ET.fromstring(render_svg(doc))
 
 
+class TestMockNumericTokenExtraction(unittest.TestCase):
+    """v0.5.0 m5 回归：数值按完整 token 解析，不拆坏千分位/符号/全角数值。"""
+
+    def _stats(self, doc):
+        return {s.data["label"]: (s.data["value"], s.data["unit"]) for s in doc.layers if s.kind == "stat"}
+
+    def test_thousands_separator_value_is_kept_whole(self):
+        doc = extract_mock("2024 增长复盘\n月活 1,280万\n")
+        self.assertEqual(self._stats(doc), {"月活": ("1280", "万")})
+
+    def test_signed_and_fullwidth_values_are_normalized(self):
+        doc = extract_mock("2024 增长复盘\n净利 -23.5%\n增长率 ２３．５％\n")
+        self.assertEqual(
+            self._stats(doc),
+            {"净利": ("-23.5", "%"), "增长率": ("23.5", "％")},
+        )
+
+    def test_line_without_complete_numeric_token_stays_body(self):
+        doc = extract_mock("2024 增长复盘\n版本 1.2.3\n")
+        self.assertEqual([s for s in doc.layers if s.kind == "stat"], [])
+        bodies = [layer.data.get("text") for layer in doc.layers if layer.kind == "text"]
+        self.assertIn("版本 1.2.3", bodies)
+
+
 if __name__ == "__main__":
     unittest.main()

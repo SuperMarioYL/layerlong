@@ -5,6 +5,7 @@
 全部用 click.testing.CliRunner 进程内运行，不起子进程。
 """
 
+import hashlib
 import json
 import os
 import tempfile
@@ -18,7 +19,7 @@ from click.testing import CliRunner
 
 from layerlong.cli import cli
 from layerlong.extract import _heuristic_stat, extract_mock
-from layerlong.parser import parse_csv
+from layerlong.parser import parse_csv, parse_markdown
 
 REPO = Path(__file__).resolve().parent.parent
 SAMPLE = REPO / "examples" / "sample.md"
@@ -147,6 +148,189 @@ class TestCliHappyPath(unittest.TestCase):
     def test_parse_csv_without_title_is_untitled(self):
         doc = parse_csv(CSV_TEXT)
         self.assertEqual(doc.meta.title, "Untitled")  # 修复前是 "label"
+
+
+class TestCliAtomicRender(unittest.TestCase):
+    """v0.5.0 m1 回归：--prev 必须在写输出前加载，输出作为一致集合提交。
+
+    修复前：先写 out/long.json 再加载 --prev；当 --prev 就是 out/long.json 时
+    基线已被覆盖成新版，diff 拿新版和自己比，报 "0 / 11 图层变化"；坏的 --prev
+    也会在失败前覆盖输出，无 --prev 的运行还留下旧 long.diff.html。
+    """
+
+    def setUp(self):
+        self.runner = CliRunner()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmpdir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _edit_sample(self) -> Path:
+        edited = self.tmpdir / "edited.md"
+        edited.write_text(
+            SAMPLE.read_text(encoding="utf-8").replace("23.5", "31.2"),
+            encoding="utf-8",
+        )
+        return edited
+
+    def _hashes(self, out: Path) -> dict[str, str]:
+        return {
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(out.iterdir())
+            if p.is_file()
+        }
+
+    def test_prev_aliasing_saved_source_diffs_against_old_version(self):
+        out = self.tmpdir / "out"
+        r = self.runner.invoke(cli, ["render", str(SAMPLE), "-o", str(out)])
+        self.assertEqual(r.exit_code, 0, r.output)
+
+        r = self.runner.invoke(
+            cli,
+            ["render", str(self._edit_sample()), "-o", str(out), "--prev", str(out / "long.json")],
+        )
+        self.assertEqual(r.exit_code, 0, r.output)
+        self.assertIn("1 / 11 图层变化", r.output)
+        self.assertIn("stat-1", r.output)
+        self.assertIn("1 / 11 图层变化", (out / "long.diff.html").read_text(encoding="utf-8"))
+        doc = json.loads((out / "long.json").read_text(encoding="utf-8"))
+        stat = next(layer for layer in doc["layers"] if layer["id"] == "stat-1")
+        self.assertEqual(stat["data"]["value"], "31.2")
+
+    def test_bad_prev_leaves_existing_outputs_untouched(self):
+        out = self.tmpdir / "out"
+        self.runner.invoke(cli, ["render", str(SAMPLE), "-o", str(out)])
+        r = self.runner.invoke(
+            cli,
+            ["render", str(self._edit_sample()), "-o", str(out), "--prev", str(out / "long.json")],
+        )
+        self.assertEqual(r.exit_code, 0, r.output)
+        before = self._hashes(out)
+        self.assertEqual(set(before), {"long.json", "long.svg", "long.html", "long.diff.html"})
+
+        bad = self.tmpdir / "bad.json"
+        bad.write_text("not json", encoding="utf-8")
+        v2 = self.tmpdir / "v2.md"
+        v2.write_text("# T\n正文\n", encoding="utf-8")
+        r = self.runner.invoke(
+            cli, ["render", str(v2), "-o", str(out), "--prev", str(bad)]
+        )
+        self.assertEqual(r.exit_code, 1)
+        self.assertTrue(r.exception is None or isinstance(r.exception, SystemExit))
+        self.assertIn("无法加载", r.output)
+        self.assertNotIn("Traceback", r.output)
+        self.assertEqual(len([line for line in r.output.splitlines() if line.strip()]), 1)
+        self.assertEqual(self._hashes(out), before)
+
+    def test_without_prev_removes_stale_diff(self):
+        out = self.tmpdir / "out"
+        self.runner.invoke(cli, ["render", str(SAMPLE), "-o", str(out)])
+        r = self.runner.invoke(
+            cli,
+            ["render", str(self._edit_sample()), "-o", str(out), "--prev", str(out / "long.json")],
+        )
+        self.assertEqual(r.exit_code, 0, r.output)
+        self.assertTrue((out / "long.diff.html").exists())
+
+        v2 = self.tmpdir / "v2.md"
+        v2.write_text("# T\n正文\n", encoding="utf-8")
+        r = self.runner.invoke(cli, ["render", str(v2), "-o", str(out)])
+        self.assertEqual(r.exit_code, 0, r.output)
+        self.assertFalse((out / "long.diff.html").exists())
+        doc = json.loads((out / "long.json").read_text(encoding="utf-8"))
+        self.assertEqual([layer["id"] for layer in doc["layers"]], ["title", "text-0"])
+
+
+class TestBomNormalization(unittest.TestCase):
+    """v0.5.0 m4 回归：UTF-8 BOM 输入必须与纯 UTF-8 表现一致。"""
+
+    def setUp(self):
+        self.runner = CliRunner()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmpdir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _render_doc(self, path: Path, name: str) -> dict:
+        out = self.tmpdir / name
+        r = self.runner.invoke(cli, ["render", str(path), "-o", str(out)])
+        self.assertEqual(r.exit_code, 0, r.output)
+        return json.loads((out / "long.json").read_text(encoding="utf-8"))
+
+    def test_markdown_bom_matches_plain(self):
+        plain = self.tmpdir / "plain.md"
+        plain.write_text("# 标题\n\n正文\n", encoding="utf-8")
+        bom = self.tmpdir / "bom.md"
+        bom.write_bytes(b"\xef\xbb\xbf" + plain.read_bytes())
+
+        plain_doc = self._render_doc(plain, "out-plain")
+        bom_doc = self._render_doc(bom, "out-bom")
+        self.assertEqual(bom_doc, plain_doc)
+        self.assertEqual(bom_doc["meta"]["title"], "标题")
+        self.assertEqual(bom_doc["layers"][0]["data"], {"text": "标题"})
+        self.assertEqual(bom_doc["layers"][1]["data"], {"text": "正文"})
+
+        r = self.runner.invoke(
+            cli,
+            ["diff", str(self.tmpdir / "out-plain" / "long.json"), str(self.tmpdir / "out-bom" / "long.json")],
+        )
+        self.assertEqual(r.exit_code, 0, r.output)
+        self.assertIn("0 / 2 图层变化", r.output)
+
+    def test_csv_bom_matches_plain(self):
+        plain = self.tmpdir / "plain" / "data.csv"
+        bom = self.tmpdir / "bom" / "data.csv"
+        plain.parent.mkdir()
+        bom.parent.mkdir()
+        plain.write_text("value,label,unit\n100,甲,元\n", encoding="utf-8")
+        bom.write_bytes(b"\xef\xbb\xbf" + plain.read_bytes())
+
+        plain_doc = self._render_doc(plain, "csv-plain")
+        bom_doc = self._render_doc(bom, "csv-bom")
+        self.assertEqual(bom_doc, plain_doc)
+        self.assertEqual(
+            bom_doc["layers"][0]["data"], {"label": "甲", "value": "100", "unit": "元"}
+        )
+
+    def test_json_bom_matches_plain(self):
+        plain = self.tmpdir / "plain.json"
+        plain.write_text(
+            parse_markdown("# 标题\n\n正文\n").model_dump_json(indent=2),
+            encoding="utf-8",
+        )
+        bom = self.tmpdir / "bom.json"
+        bom.write_bytes(b"\xef\xbb\xbf" + plain.read_bytes())
+
+        r = self.runner.invoke(cli, ["diff", str(plain), str(bom)])
+        self.assertEqual(r.exit_code, 0, r.output)
+        self.assertNotIn("无法加载", r.output)
+        self.assertIn("0 / 2 图层变化", r.output)
+
+        r = self.runner.invoke(cli, ["render", str(bom), "-o", str(self.tmpdir / "json-out")])
+        self.assertEqual(r.exit_code, 0, r.output)
+        self.assertNotIn("无法加载", r.output)
+
+    def test_extract_bom_matches_plain(self):
+        plain = self.tmpdir / "notes.txt"
+        plain.write_text("2024 增长复盘\n月活用户 1280万\n", encoding="utf-8")
+        bom = self.tmpdir / "notes-bom.txt"
+        bom.write_bytes(b"\xef\xbb\xbf" + plain.read_bytes())
+
+        out_p, out_b = self.tmpdir / "ex-p", self.tmpdir / "ex-b"
+        rp = self.runner.invoke(cli, ["extract", str(plain), "-o", str(out_p)])
+        rb = self.runner.invoke(cli, ["extract", str(bom), "-o", str(out_b)])
+        self.assertEqual(rp.exit_code, 0, rp.output)
+        self.assertEqual(rb.exit_code, 0, rb.output)
+        self.assertEqual(
+            json.loads((out_b / "long.json").read_text(encoding="utf-8")),
+            json.loads((out_p / "long.json").read_text(encoding="utf-8")),
+        )
+
+    def test_parser_library_strips_bom(self):
+        plain_md = parse_markdown("# 标题\n\n正文\n")
+        bom_md = parse_markdown("\ufeff# 标题\n\n正文\n")
+        self.assertEqual(bom_md.model_dump_json(), plain_md.model_dump_json())
+        plain_csv = parse_csv("value,label,unit\n100,甲,元\n")
+        bom_csv = parse_csv("\ufeffvalue,label,unit\n100,甲,元\n")
+        self.assertEqual(bom_csv.model_dump_json(), plain_csv.model_dump_json())
 
 
 class TestHeuristicStatNumericToken(unittest.TestCase):

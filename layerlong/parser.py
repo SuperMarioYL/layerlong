@@ -20,36 +20,39 @@ import io
 
 from .models import (
     BBox,
+    BODY_H_PAD,
+    BODY_LINE_H,
+    CANVAS_FOOTER_PAD,
+    CHART_H_PAD,
+    CHART_ROW_H,
     Canvas,
     DataSource,
     Layer,
     LayerDoc,
+    MIN_CANVAS_H,
     Meta,
     PLATFORM_PRESETS,
     Platform,
     chars_per_line,
+    layer_gap,
     wrap_text,
 )
 
-# 每类图层的高度与后续间距（像素）。图表高度不在此表——它随条目数增长，
-# 见 parse_markdown 内 chart 分支。
+# 每类图层的高度（像素）。图表高度不在此表——它随条目数增长，
+# 见 parse_markdown 内 chart 分支；见 models 中的共享排版常量。
 _HEIGHTS = {
     "title": 96.0,
     "section": 54.0,
-    "body_line": 26.0,
+    "body_line": BODY_LINE_H,
     "stat": 58.0,
     "divider": 22.0,
     "annotation": 46.0,
 }
-_GAPS = {
-    "title": 18.0,
-    "section": 16.0,
-    "body": 14.0,
-    "stat": 10.0,
-    "divider": 14.0,
-    "annotation": 14.0,
-    "chart": 16.0,
-}
+
+
+def _strip_bom(text: str) -> str:
+    """只剥离文本开头的一个 UTF-8 BOM，其余内容不变。"""
+    return text[1:] if text.startswith("\ufeff") else text
 
 
 def _make_layer(
@@ -60,6 +63,7 @@ def _make_layer(
 
 def parse_markdown(text: str, platform: Platform = "gzh", title: str | None = None) -> LayerDoc:
     """把 markdown 文本解析为 LayerDoc，按平台画布做垂直排版。"""
+    text = _strip_bom(text)
     preset = PLATFORM_PRESETS[platform]
     cw = preset["canvas_w"]
     margin = preset["margin"]
@@ -97,7 +101,7 @@ def parse_markdown(text: str, platform: Platform = "gzh", title: str | None = No
             layers.append(
                 _make_layer(next_title_id(), "title", {"text": t}, BBox(x=margin, y=y, w=content_w, h=h))
             )
-            y += h + _GAPS["title"]
+            y += h + layer_gap("title")
         elif stripped.startswith("## "):
             t = stripped[3:].strip()
             h = _HEIGHTS["section"]
@@ -107,13 +111,13 @@ def parse_markdown(text: str, platform: Platform = "gzh", title: str | None = No
                     {"text": t, "role": "section"}, BBox(x=margin, y=y, w=content_w, h=h),
                 )
             )
-            y += h + _GAPS["section"]
+            y += h + layer_gap("text", {"role": "section"})
         elif stripped == "---":
             h = _HEIGHTS["divider"]
             layers.append(
                 _make_layer(next_id("divider"), "divider", {}, BBox(x=margin, y=y, w=content_w, h=h))
             )
-            y += h + _GAPS["divider"]
+            y += h + layer_gap("divider")
         elif stripped.startswith("> "):
             t = stripped[2:].strip()
             h = _HEIGHTS["annotation"]
@@ -123,36 +127,36 @@ def parse_markdown(text: str, platform: Platform = "gzh", title: str | None = No
                     BBox(x=margin, y=y, w=content_w, h=h),
                 )
             )
-            y += h + _GAPS["annotation"]
+            y += h + layer_gap("annotation")
         elif stripped.lower().startswith("stat:"):
             data = _parse_stat(stripped[5:].strip())
             h = _HEIGHTS["stat"]
             layers.append(
                 _make_layer(next_id("stat"), "stat", data, BBox(x=margin, y=y, w=content_w, h=h))
             )
-            y += h + _GAPS["stat"]
+            y += h + layer_gap("stat")
         elif stripped.lower().startswith("chart:"):
             data = _parse_chart(stripped[6:].strip())
             bars = data.get("values", [])
             # 高度 = 顶部 10 + 每条 30 + 底部 10，与模板的绘制节奏（y+10+30*i、
             # 条高 16）一致；空图表按正文行高占位。
-            h = (20.0 + 30.0 * len(bars)) if bars else _HEIGHTS["body_line"]
+            h = (CHART_H_PAD + CHART_ROW_H * len(bars)) if bars else _HEIGHTS["body_line"]
             layers.append(
                 _make_layer(next_id("chart"), "chart", data, BBox(x=margin, y=y, w=content_w, h=h))
             )
-            y += h + _GAPS["chart"]
+            y += h + layer_gap("chart")
         else:
             lines = wrap_text(stripped, max_chars)
-            h = _HEIGHTS["body_line"] * len(lines) + 8
+            h = BODY_LINE_H * len(lines) + BODY_H_PAD
             layers.append(
                 _make_layer(
                     next_id("text"), "text", {"text": stripped},
                     BBox(x=margin, y=y, w=content_w, h=h),
                 )
             )
-            y += h + _GAPS["body"]
+            y += h + layer_gap("text")
 
-    total_h = max(y + 40, 800.0)
+    total_h = max(y + CANVAS_FOOTER_PAD, MIN_CANVAS_H)
     meta = Meta(
         title=doc_title or "Untitled",
         platform=platform,
@@ -192,6 +196,7 @@ def _parse_chart(rest: str) -> dict:
 
 def parse_csv(text: str, platform: Platform = "gzh", title: str | None = None) -> LayerDoc:
     """把 CSV 解析为 LayerDoc：首行为表头，后续每行一个 stat 图层。"""
+    text = _strip_bom(text)
     preset = PLATFORM_PRESETS[platform]
     cw = preset["canvas_w"]
     margin = preset["margin"]
@@ -227,7 +232,7 @@ def parse_csv(text: str, platform: Platform = "gzh", title: str | None = None) -
                     BBox(x=margin, y=y, w=content_w, h=_HEIGHTS["section"]),
                 )
             )
-            y += _HEIGHTS["section"] + _GAPS["section"]
+            y += _HEIGHTS["section"] + layer_gap("text", {"role": "section"})
             continue
         layers.append(
             _make_layer(
@@ -235,9 +240,9 @@ def parse_csv(text: str, platform: Platform = "gzh", title: str | None = None) -
                 BBox(x=margin, y=y, w=content_w, h=_HEIGHTS["stat"]),
             )
         )
-        y += _HEIGHTS["stat"] + _GAPS["stat"]
+        y += _HEIGHTS["stat"] + layer_gap("stat")
 
-    total_h = max(y + 40, 800.0)
+    total_h = max(y + CANVAS_FOOTER_PAD, MIN_CANVAS_H)
     meta = Meta(
         title=doc_title or "Untitled",
         platform=platform,

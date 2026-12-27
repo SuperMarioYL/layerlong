@@ -7,6 +7,7 @@
 import json
 import unittest
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 from pydantic import ValidationError
 
@@ -252,6 +253,93 @@ class TestTextWrapping(unittest.TestCase):
         tspans = list(g.iter(NS + "tspan"))
         self.assertEqual(len(tspans), len(wrap_text(PARAGRAPH, 44)))
         self.assertEqual(len(tspans), 5)
+
+
+LONG_TEXT = "长文本内容" * 80  # 400 字：44 字/行 → 10 行，h=26*10+8=268
+TRIGGER_STATS = "\n".join(f"stat: s{i} | {i} | x" for i in range(20))
+
+
+class TestSavedJsonRelayout(unittest.TestCase):
+    """v0.5.0 m2 回归：加载的 saved LayerDoc 被手改 text 后须重排布局。
+
+    修复前：bbox.h 与 canvas.h 仍是解析时的旧值，改长的正文在 SVG 里被
+    viewBox 裁剪、在文档中部则压到下一图层；HTML 却会重排显示全部文字。
+    """
+
+    MD = "# T\n" + TRIGGER_STATS + "\n尾注\n"
+
+    def _load_with_body(self, doc: LayerDoc, text: str) -> LayerDoc:
+        payload = json.loads(doc.model_dump_json())
+        body = next(layer for layer in payload["layers"] if layer["id"] == "text-0")
+        body["data"]["text"] = text
+        return LayerDoc.model_validate_json(json.dumps(payload))
+
+    def test_final_body_edit_reflows_height_and_canvas(self):
+        doc = parse_markdown(self.MD)
+        edited = self._load_with_body(doc, LONG_TEXT)
+        body = edited.layers[-1]
+        self.assertEqual(body.bbox.h, 268.0)
+        self.assertEqual(edited.meta.canvas.h, 1836.0)
+
+        root = ET.fromstring(render_svg(edited))
+        self.assertEqual(root.get("viewBox"), "0 0 750.0 1836.0")
+        g = next(x for x in root.iter(NS + "g") if x.get("id") == "text-0")
+        tspans = list(g.iter(NS + "tspan"))
+        self.assertEqual(len(tspans), 10)
+        self.assertEqual("".join(t.text or "" for t in tspans), LONG_TEXT)
+        first_y = float(next(g.iter(NS + "text")).get("y"))
+        last_y = first_y + 24 * (len(tspans) - 1)
+        self.assertEqual(first_y, 1532.0)
+        self.assertEqual(last_y, 1748.0)
+        self.assertLessEqual(last_y, edited.meta.canvas.h)
+        self.assertIn(LONG_TEXT, render_html(edited))
+
+        # 与全新解析同一内容的布局一致。
+        fresh = parse_markdown("# T\n" + TRIGGER_STATS + "\n" + LONG_TEXT + "\n")
+        self.assertEqual(fresh.layers[-1].bbox.h, body.bbox.h)
+        self.assertEqual(fresh.layers[-1].bbox.y, body.bbox.y)
+        self.assertEqual(fresh.meta.canvas.h, edited.meta.canvas.h)
+
+    def test_mid_document_body_edit_shifts_following_layers(self):
+        md = "# T\n短文本\n" + "\n".join(f"stat: s{i} | {i} | x" for i in range(3)) + "\n"
+        doc = parse_markdown(md)
+        self.assertEqual((doc.layers[1].bbox.x, doc.layers[1].bbox.y), (40.0, 154.0))
+        self.assertEqual((doc.layers[1].bbox.w, doc.layers[1].bbox.h), (670.0, 34.0))
+        self.assertEqual(doc.layers[2].bbox.y, 202.0)
+
+        edited = self._load_with_body(doc, LONG_TEXT)
+        body = edited.layers[1]
+        self.assertEqual(body.bbox.h, 268.0)
+        self.assertEqual(edited.layers[2].bbox.y, 436.0)  # 202 + (268 - 34)
+        self.assertGreaterEqual(edited.layers[2].bbox.y, body.bbox.y + body.bbox.h)
+        spacings = [
+            nxt.bbox.y - cur.bbox.y for cur, nxt in zip(edited.layers[2:], edited.layers[3:])
+        ]
+        self.assertTrue(all(space == 68.0 for space in spacings), spacings)
+        last_y = body.bbox.y + 18 + 24 * 9
+        self.assertLessEqual(last_y, edited.meta.canvas.h)
+
+    def test_short_saved_json_edit_keeps_layout(self):
+        doc = parse_markdown(self.MD)
+        edited = self._load_with_body(doc, "短文本")
+        body = edited.layers[-1]
+        self.assertEqual(body.bbox.h, 34.0)
+        self.assertEqual(body.bbox.y, doc.layers[-1].bbox.y)
+        self.assertEqual(edited.meta.canvas.h, doc.meta.canvas.h)
+        root = ET.fromstring(render_svg(edited))
+        g = next(x for x in root.iter(NS + "g") if x.get("id") == "text-0")
+        self.assertEqual(len(list(g.iter(NS + "tspan"))), 1)
+        self.assertIn("短文本", render_svg(edited))
+        self.assertIn("短文本", render_html(edited))
+
+    def test_fresh_parse_layout_is_unchanged(self):
+        doc = parse_markdown(self.MD)
+        self.assertEqual(len(doc.layers), 22)
+        self.assertEqual(doc.layers[-1].bbox.h, 34.0)
+        self.assertEqual(doc.meta.canvas.h, 1602.0)
+        sample = parse_markdown((Path(__file__).resolve().parent.parent / "examples" / "sample.md").read_text(encoding="utf-8"))
+        self.assertEqual(len(sample.layers), 11)
+        self.assertEqual(sample.meta.canvas.h, 864.0)
 
 
 if __name__ == "__main__":

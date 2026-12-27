@@ -5,7 +5,12 @@
 python-multipart 未声明，全新安装下 POST /render 直接 AssertionError。
 """
 
+import json
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from click.testing import CliRunner
 
@@ -56,6 +61,16 @@ class TestBuildRenderResponse(unittest.TestCase):
         r = build_render_response(SAMPLE, platform="bogus")
         self.assertEqual(r["canvas"]["w"], 750.0)  # gzh 预设宽
 
+    def test_removal_reports_union_denominator(self):
+        # v0.5.0 m3 回归：响应曾只带 layer_count，删除图层时预览状态显示 "3 / 1"。
+        prev = "# T\n\nstat: a | 1 | x\n\nstat: b | 2 | y\n\nstat: c | 3 | z\n"
+        r = build_render_response("# T\n", prev_markdown=prev)
+        self.assertEqual(r["layer_count"], 1)
+        self.assertEqual(r["changed_ids"], ["stat-0", "stat-1", "stat-2"])
+        self.assertEqual(r["n_changed"], 3)
+        self.assertEqual(r["n_total"], 4)
+        self.assertIn("3 / 4 图层变化", r["html"])
+
 
 @unittest.skipUnless(TestClient is not None, "fastapi TestClient HTTP stack unavailable")
 class TestRenderRoute(unittest.TestCase):
@@ -93,6 +108,134 @@ class TestServeCommand(unittest.TestCase):
         serve_help = runner.invoke(cli, ["serve", "--help"]).output
         self.assertIn("--host", serve_help)
         self.assertIn("--port", serve_help)
+
+
+_PREVIEW_HARNESS = r"""
+const fs = require('fs');
+const vm = require('vm');
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const responses = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const els = {};
+function el(id) {
+  if (!els[id]) {
+    els[id] = {
+      id, value: '', textContent: '', innerHTML: '', style: {}, listeners: {},
+      addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    };
+  }
+  return els[id];
+}
+el('markdown').value = '# T\nstat: a | 1 | x\n';
+el('platform').value = 'gzh';
+const calls = [];
+let i = 0;
+function fetch(url, opts) {
+  calls.push(opts.body.toString());
+  const data = responses[Math.min(i, responses.length - 1)];
+  i += 1;
+  return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(data) });
+}
+const ctx = {
+  document: { getElementById: el },
+  fetch,
+  URLSearchParams,
+  Blob: class {},
+  URL: { createObjectURL() { return 'blob:x'; }, revokeObjectURL() {} },
+  Image: class {},
+  console,
+};
+vm.runInNewContext(src, ctx);
+function tick() { return new Promise((r) => setTimeout(r, 10)); }
+(async () => {
+  await tick();
+  el('markdown').value = '# T\n';
+  el('render-btn').listeners['click']();
+  await tick();
+  console.log(JSON.stringify({
+    status: el('status').textContent,
+    meta: el('meta').textContent,
+    calls,
+  }));
+})();
+"""
+
+_NODE = shutil.which("node")
+_PREVIEW_JS = Path(__file__).resolve().parent.parent / "layerlong" / "static" / "preview.js"
+_FIRST_RENDER = {
+    "svg": "<svg/>",
+    "html": "",
+    "title": "old",
+    "canvas": {"w": 750, "h": 800},
+    "layer_count": 4,
+    "changed_ids": [],
+}
+
+
+@unittest.skipUnless(_NODE, "node is required to drive the real preview.js")
+class TestPreviewScript(unittest.TestCase):
+    """v0.5.0 m3 回归：真正驱动 preview.js，验证分母来自 n_total 且回落正确。"""
+
+    def _drive(self, second_response):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            harness = tmp / "harness.js"
+            harness.write_text(_PREVIEW_HARNESS, encoding="utf-8")
+            responses = tmp / "responses.json"
+            responses.write_text(
+                json.dumps([_FIRST_RENDER, second_response], ensure_ascii=False),
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [_NODE, str(harness), str(_PREVIEW_JS), str(responses)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        return json.loads(proc.stdout)
+
+    def test_status_denominator_uses_n_total(self):
+        resp = build_render_response(
+            "# T\n",
+            prev_markdown="# T\n\nstat: a | 1 | x\n\nstat: b | 2 | y\n\nstat: c | 3 | z\n",
+        )
+        out = self._drive(resp)
+        self.assertEqual(out["status"], "已渲染 · 3 / 4 图层变化 → stat-0, stat-1, stat-2")
+        self.assertEqual(out["meta"], "T · 1 图层 · 750×800")
+        self.assertIn("prev_markdown=", out["calls"][1])
+
+    def test_falls_back_to_layer_count_without_n_total(self):
+        resp = {
+            "svg": "<svg/>",
+            "svg_diff": "<svg/>",
+            "html": "",
+            "title": "T",
+            "canvas": {"w": 750, "h": 800},
+            "layer_count": 3,
+            "changed_ids": ["stat-0"],
+            "n_changed": 1,
+        }
+        out = self._drive(resp)
+        self.assertEqual(out["status"], "已渲染 · 1 / 3 图层变化 → stat-0")
+
+    def test_no_change_and_no_removal_keep_expected_text(self):
+        no_change = {
+            "svg": "<svg/>",
+            "svg_diff": "<svg/>",
+            "html": "",
+            "title": "T",
+            "canvas": {"w": 750, "h": 800},
+            "layer_count": 4,
+            "changed_ids": [],
+            "n_changed": 0,
+            "n_total": 4,
+        }
+        out = self._drive(no_change)
+        self.assertEqual(out["status"], "已渲染 · 0 / 4 图层变化 · 无变化")
+        self.assertEqual(out["meta"], "T · 4 图层 · 750×800")
+
+        one_of_five = dict(no_change, layer_count=5, changed_ids=["stat-1"], n_changed=1, n_total=5)
+        out = self._drive(one_of_five)
+        self.assertEqual(out["status"], "已渲染 · 1 / 5 图层变化 → stat-1")
 
 
 if __name__ == "__main__":

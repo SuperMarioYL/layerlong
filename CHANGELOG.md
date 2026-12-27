@@ -8,6 +8,13 @@
 
 ### Fixed
 
+- **`render --prev` 不再覆盖基线**：此前先写 `out/long.json` 再加载 `--prev`，当 `--prev` 就是 `out/long.json` 时基线已被新版覆盖，diff 拿新版和自己比并报 `0 / 11 图层变化`；坏的 `--prev` 也会在失败前改写旧输出，无 `--prev` 的运行还留下旧 `long.diff.html`。现在先完成输入/`--prev` 校验与全部内存渲染，再把 `long.json`、`long.svg`、`long.html`（有 `--prev` 时加 `long.diff.html`）作为一致集合用临时文件 + `os.replace` 提交；失败不改动既有输出，无 `--prev` 时移除陈旧 diff。
+- **手改 saved LayerDoc 后自动重排**：编辑 `long.json` 的正文或图表数据后，旧 `bbox.h` 与 `canvas.h` 会让 SVG 裁剪文本/柱条或与下一层重叠，而 HTML 已重排。现在加载 LayerDoc 时按语义内容重算高度（正文 `26×行数+8`、图表 `20+30×条数`），顺延后续图层并重设画布高度，使 SVG 与 HTML 一致。
+- **Web 预览 diff 分母使用两版并集**：`/render` 响应新增 `n_total`，`preview.js` 状态行用它做分母（缺失时回退 `layer_count`）；删除 4 层中的 3 层显示 `3 / 4 图层变化`，不再出现 `3 / 1`。
+- **UTF-8 BOM 输入归一化**：带 BOM 的 markdown 标题不再变成正文、BOM CSV 不再读错列、BOM 的 LayerDoc JSON 也能正常加载；CLI 用 `utf-8-sig` 读入，markdown/CSV 解析入口剥离开头 BOM，纯 UTF-8 行为不变。
+- **mock 抽取按完整数值 token 解析**：`月活 1,280万` 不再被拆成标签 `月活 1` 与值 `280`，负数与全角数字/小数同样归一化；无法匹配完整数值的行保留为正文。
+- **模型空响应视为抽取失败**：模型返回 `None`、纯空白或空 `choices` 时抛出单行中文错误并以退出码 1 结束，不再写出空文档并报成功。
+- **模型上游错误友好化与有界请求**：鉴权失败、连接失败、限流与超时转换为单行 `抽取失败` 提示；客户端显式设置 60s 读取超时与 `max_retries=1`，避免挂起端点长时间阻塞。
 - **wheel 打包配置**：移除 `[tool.hatch.build.targets.wheel.force-include]` 与 `packages = ["layerlong"]` 重复收录 `templates/`、`static/` 导致的 hatchling 构建失败；`layerlong/templates` 与 `layerlong/static` 现在随包内文件正常进入 wheel。
 
 ### Added

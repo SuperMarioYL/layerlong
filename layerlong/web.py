@@ -35,7 +35,7 @@ def build_render_response(
 
     - svg 永远是干净版（无 diff 高亮）——浏览器侧 PNG 导出用。
     - 提供 prev_markdown 时：diff_docs 对比两版，响应附 changed_ids、
-      n_changed、高亮版 svg_diff，html 换成带 diff 横幅的版本。
+      n_changed、n_total、高亮版 svg_diff，html 换成带 diff 横幅的版本。
     """
     if platform not in ("gzh", "xhs"):
         platform = "gzh"
@@ -54,6 +54,7 @@ def build_render_response(
         highlight = changed_set(report)
         resp["changed_ids"] = report.changed_ids
         resp["n_changed"] = report.n_changed
+        resp["n_total"] = report.n_total
         resp["svg_diff"] = render_svg(doc, highlight=highlight)
         resp["html"] = render_diff_html(doc, report)
     return resp

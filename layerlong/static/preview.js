@@ -35,13 +35,15 @@
       const data = await res.json();
       currentSvg = data.svg;
       const changed = data.changed_ids || [];
+      // 变化摘要的分母是两版图层并集（n_total）；旧响应无此字段时退回当前图层数。
+      const total = data.n_total != null ? data.n_total : data.layer_count;
       if (data.svg_diff) {
         $stage.innerHTML = data.svg_diff;
         setStatus(
           changed.length
-            ? "已渲染 · " + changed.length + " / " + data.layer_count +
+            ? "已渲染 · " + changed.length + " / " + total +
               " 图层变化 → " + changed.join(", ")
-            : "已渲染 · 0 / " + data.layer_count + " 图层变化 · 无变化",
+            : "已渲染 · 0 / " + total + " 图层变化 · 无变化",
           false
         );
       } else {

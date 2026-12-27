@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 import click
@@ -23,9 +25,9 @@ SAMPLE_HINT = "可参考 examples/sample.md"
 
 
 def _read_text(path: Path) -> str:
-    """读 UTF-8 文本；解码失败报单行友好错误而非 traceback。"""
+    """读 UTF-8 文本（剥离开头 BOM）；解码失败报单行友好错误而非 traceback。"""
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as exc:
         raise click.ClickException(f"无法读取 {path}：文件不是 UTF-8 文本") from exc
 
@@ -51,6 +53,25 @@ def _load_doc(path: Path, platform: str) -> LayerDoc:
     return parse_markdown(text, platform=platform)  # type: ignore[arg-type]
 
 
+def _write_output_set(out: Path, outputs: dict[str, str]) -> None:
+    """把一组输出文件作为一致集合写入：先全部写临时文件，再逐个 replace。"""
+    out.mkdir(parents=True, exist_ok=True)
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for name, content in outputs.items():
+            fd, tmp_name = tempfile.mkstemp(prefix=f".{name}.", dir=str(out))
+            tmp_path = Path(tmp_name)
+            staged.append((tmp_path, out / name))
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(content)
+        for tmp_path, target in staged:
+            os.replace(tmp_path, target)
+    finally:
+        for tmp_path, _ in staged:
+            if tmp_path.exists():
+                tmp_path.unlink()
+
+
 @click.group(help="layerlong — 分层 SVG/HTML 信息长图工具。改一处数据，只重渲一层。")
 @click.version_option(package_name="layerlong")
 def cli() -> None:
@@ -64,17 +85,28 @@ def cli() -> None:
 @click.option("--prev", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None, help="前一版 LayerDoc JSON，用于生成 diff")
 def render(input: Path, out: Path, platform: str, prev: Path | None) -> None:
     """渲染输入为分层 SVG/HTML 长图，可选生成 per-layer diff。"""
+    # 先完成全部解析、校验与内存内渲染，再触碰输出目录——坏输入或坏的
+    # --prev 不会覆盖既有输出；--prev 指向 out/long.json 时也读到旧版基线。
     doc = _load_doc(input, platform)
-    out.mkdir(parents=True, exist_ok=True)
-
-    (out / "long.json").write_text(doc.model_dump_json(indent=2), encoding="utf-8")
-    (out / "long.svg").write_text(render_svg(doc), encoding="utf-8")
-    (out / "long.html").write_text(render_html(doc), encoding="utf-8")
-
-    if prev is not None:
-        prev_doc = _load_json_doc(prev)
+    prev_doc = _load_json_doc(prev) if prev is not None else None
+    outputs = {
+        "long.json": doc.model_dump_json(indent=2),
+        "long.svg": render_svg(doc),
+        "long.html": render_html(doc),
+    }
+    report = None
+    if prev_doc is not None:
         report = diff_docs(prev_doc, doc)
-        (out / "long.diff.html").write_text(render_diff_html(doc, report), encoding="utf-8")
+        outputs["long.diff.html"] = render_diff_html(doc, report)
+
+    _write_output_set(out, outputs)
+
+    if report is None:
+        # 没有 --prev 时移除旧 diff，输出目录只描述本次渲染。
+        stale = out / "long.diff.html"
+        if stale.exists():
+            stale.unlink()
+    else:
         click.echo(
             f"diff: {report.n_changed} / {report.n_total} 图层变化，"
             f"变化图层 → {report.changed_ids or '（无）'}"
