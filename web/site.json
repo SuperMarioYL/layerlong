@@ -30,8 +30,8 @@
         "zh": "保留可编辑源"
       },
       "body": {
-        "en": "LayerDoc JSON stays the source: edit its text and the next render draws it, because line wrapping is computed at render time.",
-        "zh": "LayerDoc JSON 始终是源：改其中的文本，下次渲染即按新文本绘制——折行在渲染时计算，不写死在数据里。"
+        "en": "LayerDoc JSON stays the source: edit its text and the next render draws it. Line wrapping and block heights are recomputed from content, so SVG and HTML agree.",
+        "zh": "LayerDoc JSON 始终是源：改其中的文本，下次渲染即按新文本绘制。折行与图层高度按内容重算，SVG 与 HTML 保持一致。"
       }
     },
     {
@@ -125,12 +125,12 @@
       "zh": "仅坐标变化（含折行）不计为语义变化；diff 比较图层 kind 与 data。变化摘要的分母是两个版本的图层并集，删除 3 层显示 3 / 4 而非 3 / 1。"
     },
     {
-      "en": "The current CLI rewrites full outputs. A smaller changed-layer count is not evidence of incremental rendering speed.",
-      "zh": "当前 CLI 重写完整输出。较少的变化图层不代表已实现增量渲染加速。"
+      "en": "The current CLI rewrites complete outputs and commits them as a consistent set; validation happens before writing, and a failed run leaves existing outputs unchanged. A smaller changed-layer count is not evidence of incremental rendering speed.",
+      "zh": "当前 CLI 重写完整输出并以一致集合提交；校验在写入前完成，失败的运行不会改动既有输出。较少的变化图层不代表已实现增量渲染加速。"
     },
     {
-      "en": "The example uses deterministic parsing and does not exercise optional model extraction.",
-      "zh": "示例使用确定性解析，不验证可选模型抽取。"
+      "en": "The example uses deterministic parsing and does not exercise optional model extraction. Mock extraction keeps lines without a complete numeric token as body text; online extraction requires provider configuration and exits with a single-line error on empty or failed responses.",
+      "zh": "示例使用确定性解析，不验证可选模型抽取。mock 抽取把析不出完整数值 token 的行保留为正文；在线抽取需要对应提供方配置，模型空响应或上游报错会以单行错误退出。"
     }
   ],
   "scene": {
@@ -156,8 +156,8 @@
           "zh": "处理过程"
         },
         "body": {
-          "en": "Markdown and CSV parsers create LayerDoc objects. The renderer writes SVG and HTML for all layers. diff_docs pairs layers by ID and compares kind/data; a diff view highlights changed layers. The current CLI regenerates complete output files rather than caching only changed render work.",
-          "zh": "Markdown 与 CSV 解析器生成 LayerDoc；渲染器为全部图层写出 SVG 和 HTML。diff_docs 按 ID 配对并比较 kind/data，差异视图高亮变化层。当前 CLI 会重新生成完整文件，并未缓存仅有变化的渲染工作。"
+          "en": "The bundled sample Markdown is parsed into 11 layers. Changing growth from 23.5 to 31.2 leaves 10 layers unchanged, reports one changed layer (stat-1) and produces SVG in memory; the current CLI regenerates complete output files rather than caching only changed render work.",
+          "zh": "随仓示例 Markdown 被解析为 11 个图层。把增长率从 23.5 改为 31.2 后，10 个图层不变、1 个图层（stat-1）变化，并在内存中生成 SVG；当前 CLI 会重新生成完整文件，并未缓存仅有变化图层的渲染工作。"
         },
         "image": {
           "light": "/assets/presentation/process-light.svg",
@@ -224,8 +224,8 @@
           "zh": "配置"
         },
         "body": {
-          "en": "render accepts Markdown, CSV and LayerDoc JSON. --platform selects gzh or xhs, --out chooses the output directory, and --prev adds a diff HTML view. Layer IDs are unique per document: the first `# ` heading is `title` and any further ones are `title-1`, `title-2`, … A hand-edited LayerDoc whose IDs repeat is rejected on load instead of producing a wrong diff. serve starts the local web preview, where re-rendering after an edit highlights the changed layers. extract defaults to mock; online extraction requires the selected provider configuration.",
-          "zh": "render 接受 Markdown、CSV 与 LayerDoc JSON。--platform 选择 gzh 或 xhs，--out 指定输出目录，--prev 添加差异 HTML。图层 ID 在文档内唯一：第一个 `# ` 标题是 `title`，后续为 `title-1`、`title-2`…；手改出重复 ID 的 LayerDoc 在加载时直接报错，不会给出错误的 diff 结果。serve 启动本地 Web 预览页，改一数据再渲染即高亮变化图层。extract 默认 mock；在线抽取需要对应提供方配置。"
+          "en": "render accepts Markdown, CSV and LayerDoc JSON. --platform selects gzh or xhs, --out chooses the output directory, and --prev adds a diff HTML view. Layer IDs are unique per document: the first `# ` heading is `title` and any further ones are `title-1`, `title-2`, … A hand-edited LayerDoc whose IDs repeat is rejected on load instead of producing a wrong diff. Loading a hand-edited saved LayerDoc recomputes text and chart heights and shifts later layers so SVG and HTML agree; UTF-8 BOM inputs behave like plain UTF-8. render --prev validates input and the previous document before writing, then commits the output set together; without --prev a stale diff HTML is removed and failed runs leave existing outputs untouched. serve starts the local web preview, where re-rendering after an edit highlights the changed layers. extract defaults to mock, matches complete numeric tokens (thousands separators, negatives, full-width digits) and keeps unmatched lines as body text; online extraction requires the selected provider configuration, uses a 60-second timeout with at most one retry, and exits with a single-line Chinese error on empty or failed responses.",
+          "zh": "render 接受 Markdown、CSV 与 LayerDoc JSON。--platform 选择 gzh 或 xhs，--out 指定输出目录，--prev 添加差异 HTML。图层 ID 在文档内唯一：第一个 `# ` 标题是 `title`，后续为 `title-1`、`title-2`…；手改出重复 ID 的 LayerDoc 在加载时直接报错，不会给出错误的 diff 结果。加载手改过的 saved LayerDoc 时按内容重算正文与图表高度并顺延后续图层，SVG 与 HTML 保持一致；带 UTF-8 BOM 的输入与纯 UTF-8 等价。render --prev 在写入前校验输入与前一版文档，再把输出作为一致集合提交；无 --prev 时移除陈旧 diff HTML，失败的运行不会改动既有输出。serve 启动本地 Web 预览页，改一数据再渲染即高亮变化图层。extract 默认 mock，按完整数值 token 识别千分位、负号与全角数字，无法识别的行保留为正文；在线抽取需要对应提供方配置，读取超时 60 秒、最多重试 1 次，空响应或上游报错以单行中文错误退出。"
         }
       },
       {
